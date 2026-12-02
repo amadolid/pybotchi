@@ -29,7 +29,7 @@ class GeneralChat(Action):
     __system_prompt__: str | None = None
 
     # Fully overrides the child-selection prompt template.
-    # Supports placeholders: ${tool_choice}, ${default}, ${system}, ${addons}.
+    # Supports placeholders: ${default}, ${system}, ${addons}.
     # When None, falls back to DEFAULT_TOOL_CALL_PROMPT (configurable via env var).
     __tool_call_prompt__: str | None = None
 

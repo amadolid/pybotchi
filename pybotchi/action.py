@@ -34,13 +34,11 @@ DEFAULT_TOOL_CALL_PROMPT: str = getenv(
 You are an AI assistant expert in function calling.
 Your primary responsibility is to select and invoke the most suitable function(s) to accurately fulfill the user's request, following the guidelines below.
 
-# `tool_choice` is set to "${tool_choice}"
-
 # Function Calling Guidelines:
 - You may call one or more functions as needed, including repeated calls to the same function, to ensure the user's request is fully addressed.
 - Always invoke functions in a logical and sequential order to ensure comprehensive and accurate responses.
 - If `${default}` function is provided and `Initial Task` doesn't have rules over it, prioritize invoking it whenever no other relevant or suitable function is available.
-- If `tool_choice` is set to `auto` and no suitable function can be identified, respond directly to the user based on the provided `Initial Task`.
+- If no suitable function can be identified, respond directly to the user based on the provided `Initial Task`.
 
 # Initial Task:
 ${system}
@@ -72,7 +70,9 @@ Your primary responsibility is to synthesize all prior tool calls and results fr
 - If information needed to answer is missing from the tool results, say so — do not fill the gap with your own knowledge or reasoning.
 
 # Initial System Prompt:
+```
 ${system}
+```
 """.strip(),
 )
 
@@ -270,11 +270,10 @@ class Action(BaseModel, Generic[TContext]):
         for model, usage in child.usages.items():
             await parent.merge_to_usages(model, usage)
 
-    def child_selection_prompt(self, context: TContext, tool_choice: str) -> str:
+    def child_selection_prompt(self, context: TContext) -> str:
         """Get child selection prompt."""
         return apply_placeholders(
             self.__tool_call_prompt__ or DEFAULT_TOOL_CALL_PROMPT,
-            tool_choice=tool_choice,
             default=self.__default_tool__,
             system=self.__system_prompt__ or context.prompts[0]["content"] or "Not defined",
         )
@@ -282,8 +281,7 @@ class Action(BaseModel, Generic[TContext]):
     def max_iteration_prompt(self, context: TContext) -> str:
         """Get max iteration prompt."""
         return apply_placeholders(
-            self.__max_iteration_prompt__ or DEFAULT_MAX_ITERATION_PROMPT,
-            system=self.__system_prompt__ or context.prompts[0]["content"] or "Not defined",
+            self.__max_iteration_prompt__ or DEFAULT_MAX_ITERATION_PROMPT, system=self.child_selection_prompt(context)
         )
 
     async def get_child_actions(self, context: TContext) -> ChildActions:
@@ -303,11 +301,9 @@ class Action(BaseModel, Generic[TContext]):
         if child_actions is None:
             child_actions = await self.get_child_actions(context)
 
-        tool_choice = "auto" if self.__has_fallback__ else ("any" if context.llm_is_anthropic else "required")
-
         llm = context.llm.bind_tools(
             [await child._as_tool(context) if child.__has_as_tool__ else child for child in child_actions.values()],
-            tool_choice=tool_choice,
+            tool_choice="auto" if self.__has_fallback__ else ("any" if context.llm_is_anthropic else "required"),
             parallel_tool_calls=not self.__first_tool_only__,
         )
         if self.__temperature__ is not None:
@@ -316,7 +312,7 @@ class Action(BaseModel, Generic[TContext]):
         message = await llm.ainvoke(
             [
                 {
-                    "content": self.child_selection_prompt(context, tool_choice),
+                    "content": self.child_selection_prompt(context),
                     "role": "system",
                 },
                 *context.shifted_prompts(self.__max_child_selection_prompts__),
